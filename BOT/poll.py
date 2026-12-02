@@ -103,14 +103,14 @@ async def callback_poll(context: CallbackContext):
 
 
 async def receive_poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Summarize a users poll vote"""
+    """Contabiliza o voto, corrigindo a contagem quando o usuário troca ou retira o voto"""
     answer = update.poll_answer
-    answered_poll = context.bot_data[answer.poll_id]
-    try:
-        questions = answered_poll["questions"]
-    # this means this poll answer update is from an old poll, we can't do our answering then
-    except KeyError:
+    answered_poll = context.bot_data.get(answer.poll_id)
+    if not answered_poll or "questions" not in answered_poll:
+        # poll antiga/desconhecida (ex: bot reiniciou), não há o que contar
         return
+
+    questions = answered_poll["questions"]
 
     # # Aqui você verifica se o usuário pode votar
     logger.info(f"User - {update.effective_user}")
@@ -122,28 +122,44 @@ async def receive_poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE
         await context.bot.stop_poll(answered_poll["chat_id"], answered_poll["message_id"])
         return
 
+    # Guarda a última escolha de cada usuário pra poder descontar se ele trocar de voto,
+    # já que o Telegram manda um novo evento com a seleção inteira a cada mudança.
+    voters = answered_poll.setdefault("voters", {})
+    user_id = update.effective_user.id
+    previous_options = voters.get(user_id, [])
     selected_options = answer.option_ids
-    answer_string = ""
-    for question_id in selected_options:
-        if question_id != selected_options[-1]:
-            answer_string += questions[question_id] + " e "
-            req['respostas'][question_id] += 1
-        else:
-            answer_string += questions[question_id]
-            req['respostas'][question_id] += 1
-            
-    collection_polls.update_one({'_id': answered_poll["pymongo_id"]}, {'$set': {'respostas': req['respostas']}})
-    await context.bot.send_message(
-        answered_poll["chat_id"],
-        f"{update.effective_user.mention_html()} votou: {answer_string}!",
-        parse_mode=ParseMode.HTML,
-    )
-    answered_poll["answers"] += 1
 
-    # Close poll
-    req = collection_polls.find_one({'_id': answered_poll["pymongo_id"]})
-    # if req['status']:
-    #     await context.bot.stop_poll(answered_poll["chat_id"], answered_poll["message_id"])
+    respostas = req['respostas']
+    for question_id in previous_options:
+        respostas[question_id] -= 1
+    for question_id in selected_options:
+        respostas[question_id] += 1
+
+    collection_polls.update_one({'_id': answered_poll["pymongo_id"]}, {'$set': {'respostas': respostas}})
+
+    if selected_options:
+        voters[user_id] = selected_options
+        answer_string = ""
+        for question_id in selected_options:
+            if question_id != selected_options[-1]:
+                answer_string += questions[question_id] + " e "
+            else:
+                answer_string += questions[question_id]
+        await context.bot.send_message(
+            answered_poll["chat_id"],
+            f"{update.effective_user.mention_html()} votou: {answer_string}!",
+            parse_mode=ParseMode.HTML,
+        )
+    else:
+        # option_ids vazio = o usuário retirou o voto que tinha dado antes
+        voters.pop(user_id, None)
+        await context.bot.send_message(
+            answered_poll["chat_id"],
+            f"{update.effective_user.mention_html()} retirou o voto.",
+            parse_mode=ParseMode.HTML,
+        )
+
+    answered_poll["answers"] = len(voters)
 
 
 def main() -> None:
