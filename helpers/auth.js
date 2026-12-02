@@ -10,4 +10,13 @@ helpers.isAuthenticated = (req, res, next) => {
     res.redirect('/login')
 }
 
+// Usado pelas rotas que o bot do Telegram consome via HTTP (não tem sessão de navegador)
+helpers.isApiAuthenticated = (req, res, next) => {
+    const apiKey = req.header('x-api-key')
+    if (apiKey && apiKey === process.env.BOT_API_KEY) {
+        return next()
+    }
+    res.status(401).send({ error: 'Não autorizado' })
+}
+
 module.exports = helpers

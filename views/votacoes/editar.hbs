@@ -1,0 +1,46 @@
+<h3 class="title-page">Votação</h3>
+<section class="usuários">
+    <form class="votacao" action="/editar/{{votacaoEditable._id}}" method="post">
+        <label for="titulo">Nome da votação:</label>
+        <input required type="text" name="titulo" id="" value="{{votacaoEditable.titulo}}">
+
+        <label for="descricao">Descrição da votação:</label>
+        <textarea required name="descricao">{{votacaoEditable.descricao}}</textarea>
+
+        <label for="question">Pergunta</label>
+        <textarea required name="question">{{votacaoEditable.question}}</textarea>
+
+        <label for="duracao">Alternativa 1:</label>
+        <input required type="text" name="options1">
+        
+        <label for="options2">Alternativa 2:</label>
+        <input required type="text" name="options2">
+
+        <label for="duracao">Duração (dias):</label>
+        <input required name="duracao" value="{{votacaoEditable.duracao}}" type="number">
+
+         <div>
+            <label for="eh Anonima">Votos anônimos</label>
+            <div>
+                <input required type="radio" name="isAnonima" value="true" id="isAnonima1">
+                <label for="isAnonima1">Sim</label>
+                <input required type="radio" name="isAnonima" Value="false" id="isAnonima2">
+                <label for="isAnonima2">Não</label>
+            </div>
+        </div>
+
+        <div>
+            <label for= "mult Respostas">Permitir múltiplas alternativas</label>
+            <div>
+                <input required type="radio" id= "pMultRes1" name="permiteMultResp" value="true" >
+                <label for="pMultRes1">Sim</label>
+                <input required type="radio" id= "pMultRes2" name = "permiteMultResp" value="false" >
+                <label for="pMultRes2">Não</label>
+            </div>
+        </div>
+
+        
+        <input type="submit" value="Alterar">
+    </form>
+    <form action="/excluir/{{votacaoEditable._id}}" method="post"><button type="submit" class="btn btn--block card__btn">Excluir</button></form>
+</section>

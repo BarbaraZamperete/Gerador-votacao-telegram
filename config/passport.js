@@ -11,8 +11,8 @@ passport.use(new LocalStrategy({
     if(!user){
         return done(null, false, {message: "Usuário não encontrado"})
     }else{
-        // const match = await user.matchPassoword(senha)
-        if(user.senha == senha) return done(null, user)
+        const match = await user.matchPassword(senha)
+        if(match) return done(null, user)
         else return done(null, false, {message: 'Senha incorreta'})
     }
 }))

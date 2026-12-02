@@ -1,17 +1,17 @@
-const indexCtrl = {}
+const authCtrl = {}
 
 const passport = require('passport');
 
-indexCtrl.logarForm = async (req, res) => {
-    res.render('login');
+authCtrl.logarForm = async (req, res) => {
+    res.render('auth/login');
 }
-indexCtrl.logar = passport.authenticate('local', {
+authCtrl.logar = passport.authenticate('local', {
     failureRedirect: '/login',
     successRedirect: '/',
     failureFlash: true
 })
 
-indexCtrl.deslogar = async (req, res) => {
+authCtrl.deslogar = async (req, res) => {
     req.logout(function (err) {
         if (err) {
             return next(err);
@@ -21,4 +21,4 @@ indexCtrl.deslogar = async (req, res) => {
 }
 
 
-module.exports = indexCtrl
+module.exports = authCtrl

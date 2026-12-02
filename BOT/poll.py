@@ -1,9 +1,9 @@
+from pymongo import MongoClient
+import pprint
 import os
 import dotenv
-import logging
 import requests
-# import subprocess
-# import sys
+import logging
 
 
 from telegram import __version__ as TG_VER
@@ -20,22 +20,14 @@ if __version_info__ < (20, 0, 0, "alpha", 1):
         f"visit https://docs.python-telegram-bot.org/en/v{TG_VER}/examples.html"
     )
 from telegram import (
-    KeyboardButton,
-    KeyboardButtonPollType,
-    Poll,
-    ReplyKeyboardMarkup,
-    ReplyKeyboardRemove,
     Update,
 )
 from telegram.constants import ParseMode
 from telegram.ext import (
     Application,
-    CommandHandler,
+    CallbackContext,
     ContextTypes,
-    MessageHandler,
     PollAnswerHandler,
-    PollHandler,
-    filters,
 )
 
 # Enable logging
@@ -44,56 +36,70 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+
 dotenv.load_dotenv(".env")
 keyApi = os.environ.get("KEY_API")
-
-users = {}
-
-from pymongo import MongoClient
-from bson.objectid import ObjectId
-
-client = MongoClient('mongotest', 27017)
-db = client['test'] 
-connectionCollectionDB = db['votacaos']
+super_group_id = os.environ.get("GROUP_ID")
+Mongodb = os.environ.get("MONGO_URL")
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Inform user about what this bot can do"""
-    await update.message.reply_text(
-        "Please select /poll to get a Poll"
-    )
+client = MongoClient("mongotest", 27017)
+db = client['test']
+collection_voters = db['users']
+collection_polls = db['votacaos']
 
 
-async def poll(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Sends a predefined poll"""
-    global users
-    users = requests.get('http://app-web:4000/usuarios').json()
-    logger.info(users['users'])
-    req = requests.get('http://app-web:4000/poll').json()
-    logger.info(req)
-    _question = req['titulo']
-    _answers = ["sim","Não"]
-    # _is_anonymous = req['is_anonymous']
-    # _allows_multiple_answers = req['allows_multiple_answers']
-    # _open_period = req['open_period']
+async def callback_users(context: CallbackContext):
+    """O callback que atualiza a lista de usuários do bot"""
+    # collection_voters.find()
+
+
+async def callback_poll(context: CallbackContext):
+    """Fecha no Telegram as votações desativadas e envia as que foram (re)ativadas"""
+
+    # Telegram não tem "reabrir poll": se uma votação foi desativada enquanto
+    # ainda está aberta no Telegram, fechamos a poll correspondente aqui.
+    for poll_id, info in list(context.bot_data.items()):
+        pymongo_id = info.get("pymongo_id")
+        if not pymongo_id:
+            continue
+        votacao = collection_polls.find_one({'_id': pymongo_id})
+        if votacao and not votacao['status']:
+            try:
+                await context.bot.stop_poll(info["chat_id"], info["message_id"])
+            except Exception as e:
+                logger.info(f"Poll {poll_id} já estava encerrada no Telegram: {e}")
+            del context.bot_data[poll_id]
+
+    req = collection_polls.find_one({'status': True, 'is_send': False})
+    if not req:
+        return
+
+    # pprint.pprint(req)
+    id = req['_id']
+    question = req['question']
+    options = req['opcoes']
+    is_anonymous = req['isAnonima']
+    allows_multiple_answers = req['permiteMultResp']
     message = await context.bot.send_poll(
-        chat_id=update.effective_chat.id,
-        question=_question,
-        options=_answers,
-        is_anonymous=False,
-        allows_multiple_answers=False,
-        open_period=60,
+        chat_id=super_group_id,
+        question=question,
+        options=options,
+        is_anonymous=is_anonymous,
+        allows_multiple_answers=allows_multiple_answers,
     )
-    # Save some info about the poll the bot_data for later use in receive_poll_answer
+    # # Save some info about the poll the bot_data for later use in receive_poll_answer
     payload = {
         message.poll.id: {
-            "questions": _answers,
+            "pymongo_id": id,
+            "questions": options,
             "message_id": message.message_id,
-            "chat_id": update.effective_chat.id,
+            "chat_id": super_group_id,
             "answers": 0,
         }
     }
     context.bot_data.update(payload)
+    collection_polls.update_one({'_id': id}, {'$set': {'is_send': True}})
 
 
 async def receive_poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -105,72 +111,50 @@ async def receive_poll_answer(update: Update, context: ContextTypes.DEFAULT_TYPE
     # this means this poll answer update is from an old poll, we can't do our answering then
     except KeyError:
         return
-    logger.info(update.poll_answer)
 
     # # Aqui você verifica se o usuário pode votar
-    # logger.info(f"User - {update.effective_user}")
-    logger.info(f"User - {update.effective_user.username}")
-    if(update.effective_user.username not in users['users']):
-        logger.info(f"O usuario {update.effective_user.username} não pode votar.")
-        logger.info(update.effective_chat)
-       
+    logger.info(f"User - {update.effective_user}")
+    # logger.info(f"User - {update.effective_user.username}")
+
+    req = collection_polls.find_one({'_id': answered_poll["pymongo_id"]})
+
+    if not req['status']:
+        await context.bot.stop_poll(answered_poll["chat_id"], answered_poll["message_id"])
+        return
 
     selected_options = answer.option_ids
     answer_string = ""
     for question_id in selected_options:
         if question_id != selected_options[-1]:
-            answer_string += questions[question_id] + " and "
+            answer_string += questions[question_id] + " e "
+            req['respostas'][question_id] += 1
         else:
             answer_string += questions[question_id]
+            req['respostas'][question_id] += 1
+            
+    collection_polls.update_one({'_id': answered_poll["pymongo_id"]}, {'$set': {'respostas': req['respostas']}})
     await context.bot.send_message(
         answered_poll["chat_id"],
-        f"{update.effective_user.mention_html()} feels {answer_string}!",
+        f"{update.effective_user.mention_html()} votou: {answer_string}!",
         parse_mode=ParseMode.HTML,
     )
     answered_poll["answers"] += 1
-    # Close poll after three participants voted
-    if answered_poll["answers"] == 1:
-        await context.bot.stop_poll(answered_poll["chat_id"], answered_poll["message_id"])
-        logger.info(answered_poll)
 
-
-async def help_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Display a help message"""
-    await update.message.reply_text("Use /poll to test this bot.")
-
-
-async def post_init(application: Application) -> None:
-    question = "How are you?"
-    answers = ["Good", "Really good", "Fantastic", "Great"]
-    message = await application.bot.send_poll(
-        chat_id=super_group_id,
-        question=question,
-        options=answers,
-        is_anonymous=False,
-        allows_multiple_answers=False,
-        open_period=240,
-    )
-    # Save some info about the poll the bot_data for later use in receive_poll_answer
-    payload = {
-        message.poll.id: {
-            "questions": answers,
-            "message_id": message.message_id,
-            "chat_id": super_group_id,
-            "answers": 0,
-        }
-    }
-    application.bot_data.update(payload)
+    # Close poll
+    req = collection_polls.find_one({'_id': answered_poll["pymongo_id"]})
+    # if req['status']:
+    #     await context.bot.stop_poll(answered_poll["chat_id"], answered_poll["message_id"])
 
 
 def main() -> None:
     """Run bot."""
     # Create the Application and pass it your bot's token.
     application = Application.builder().token(keyApi).build()
-    # application = Application.builder().token(keyApi).post_init(post_init).build()
+    job_queue = application.job_queue
 
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("poll", poll))
-    application.add_handler(CommandHandler("help", help_handler))
+    job_queue.run_repeating(callback_poll, interval=30, first=10)
+    # job_queue.run_repeating(callback_users, interval=60, first=10)
+
     application.add_handler(PollAnswerHandler(receive_poll_answer))
 
     # Run the bot until the user presses Ctrl-C

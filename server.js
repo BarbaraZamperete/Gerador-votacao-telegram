@@ -1,3 +1,5 @@
+require('dotenv').config();
+
 const express = require('express');
 const path = require('path');
 const app = express();
@@ -24,8 +26,12 @@ app.use(express.static(path.join(__dirname, 'public'))); //seta onde ta a pasta 
 app.use(express.urlencoded({extended: false}));
 
 
+if (!process.env.SESSION_SECRET) {
+    console.warn('AVISO: SESSION_SECRET não definido no .env, usando valor padrão de desenvolvimento.')
+}
+
 app.use(session({
-    secret: 'secret',
+    secret: process.env.SESSION_SECRET || 'dev-secret-nao-usar-em-producao',
     resave: true,
     saveUninitialized: true,
 }));
@@ -45,7 +51,7 @@ app.use((req, res, next) => {
 
 
 //routes
-app.use(require('./routes/index.routes'));
+app.use(require('./routes'));
 
 
 //static files

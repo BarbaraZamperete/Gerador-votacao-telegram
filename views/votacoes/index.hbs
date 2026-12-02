@@ -21,9 +21,13 @@
                     <p>Desativa</p>
                     {{/if}}
                 </div>
-                <form action="/editar/{{id}}" method="get"><button type="submit" class="btn btn--block card__btn">Editar</button></form>
+                <form action="/editar/{{id}}" method="get">
+                    <button type="submit" class="btn btn--block card__btn">Editar</button>
+                </form>
                 {{#if status}}
-                <form action="/desativar/{{id}}" method="post"><button type="submit" class="btn btn--block card__btn">Desativar</button></form>
+                <form action="/desativar/{{id}}" method="post">
+                    <button type="submit" class="btn btn--block card__btn">Desativar</button>
+                </form>
                 {{else}}
                 <form action="/ativar/{{id}}" method="post"><button type="submit" class="btn btn--block card__btn">Ativar</button></form>
                 {{/if}}

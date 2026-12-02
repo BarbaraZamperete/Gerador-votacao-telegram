@@ -3,7 +3,7 @@ const { Schema, model } = require('mongoose')
 
 const EleitoresSchema = new Schema({
     nome: String,
-    numero: String,
+    numero: { type: String, unique: true },
 }, {
     timestamps: false
 })
